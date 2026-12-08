@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="light">
+<title>Солнечная система и движение планет — интерактивный объяснитель</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font-family:-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;background:#f2ede4;color:#1d1c1a;overflow:hidden}
+#c{position:fixed;inset:0;display:block;touch-action:none}
+.card{position:fixed;background:rgba(255,255,255,.93);border:1px solid #ddd5c8;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.06);backdrop-filter:blur(4px)}
+#title{top:12px;left:12px;padding:9px 12px;max-width:60vw}
+#title h1{font-size:14px;letter-spacing:-.2px}
+#title p{font-size:10.5px;color:#8a8175;margin-top:2px}
+#stats{top:12px;right:12px;padding:8px 11px;font-size:11px;line-height:1.75;font-variant-numeric:tabular-nums;min-width:150px}
+#stats div{display:flex;justify-content:space-between;gap:10px}
+#stats .k{color:#8a8175}
+#stats .v{font-weight:600}
+#stats .v.hot{color:#e8590c}
+.label{position:fixed;transform:translate(-50%,-100%);background:rgba(255,255,255,.92);border:1px solid #ddd5c8;border-radius:4px;padding:1px 6px;font-size:10px;color:#4a463f;pointer-events:none;white-space:nowrap;display:none;z-index:2}
+#panel{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding:11px 14px 10px}
+#timeRow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+#timeRow label{font-size:11px;color:#8a8175;white-space:nowrap}
+#tspd{-webkit-appearance:none;appearance:none;flex:1;height:4px;border-radius:2px;background:#ddd5c8;outline:none}
+#tspd::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#e8590c;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer}
+#tspdVal{font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;min-width:70px;text-align:right}
+#dots{display:flex;gap:6px;margin-bottom:8px}
+.dot{flex:1;height:4px;border-radius:2px;background:#ddd5c8;cursor:pointer;transition:background .25s}
+.dot.on{background:#e8590c}
+#stepTitle{font-size:13.5px;margin-bottom:4px;letter-spacing:-.2px}
+#stepText{font-size:11.5px;line-height:1.5;color:#4a463f;min-height:3.2em}
+#nav{display:flex;gap:8px;margin-top:8px}
+#nav button{flex:1;padding:8px 0;border:1px solid #ddd5c8;background:#fff;border-radius:8px;font-size:13px;cursor:pointer;color:#1d1c1a}
+#nav button:active{background:#f2ede4}
+#nav button.dis{opacity:.35;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="title" class="card">
+  <h1>Солнечная система</h1>
+  <p>интерактивный объяснитель · движение планет</p>
+</div>
+
+<div id="stats" class="card">
+  <div><span class="k">время</span><span class="v" id="sTime">0 дн</span></div>
+  <div><span class="k">скорость</span><span class="v" id="sTspd">—</span></div>
+  <div><span class="k">обороты Земли</span><span class="v" id="sYears">0</span></div>
+  <div><span class="k">масштаб</span><span class="v hot" id="sScale">комфортный</span></div>
+</div>
+
+<div id="panel" class="card">
+  <div id="timeRow">
+    <label for="tspd">время</label>
+    <input type="range" id="tspd" min="1" max="400" step="1" value="30">
+    <span id="tspdVal">30 дн/с</span>
+  </div>
+  <div id="dots"></div>
+  <h2 id="stepTitle"></h2>
+  <p id="stepText"></p>
+  <div id="nav">
+    <button id="prev">← Назад</button>
+    <button id="next">Далее →</button>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#efe9df');
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 600);
+camera.position.set(16, 14, 24);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.25;
+controls.target.set(0, 0, 0);
+controls.minDistance = 3;
+controls.maxDistance = 60;
+controls.maxPolarAngle = Math.PI * 0.52;
+controls.addEventListener('start', () => { controls.autoRotate = false; });
+
+scene.add(new THREE.HemisphereLight('#fff6e8', '#7d7466', 0.55));
+const sunLight = new THREE.PointLight('#fff3dd', 2.2, 0, 1.6);
+scene.add(sunLight);
+const fill = new THREE.DirectionalLight('#ffffff', 0.5);
+fill.position.set(-8, 6, 4);
+scene.add(fill);
+
+const LAM = c => new THREE.MeshLambertMaterial({ color: c });
+
+// ---------- Солнце ----------
+const SUN_R_NORM = 0.9, SUN_R_REAL = 0.026, PLANET_R_REAL = 0.045;
+const sun = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), new THREE.MeshBasicMaterial({ color: '#e8590c' }));
+scene.add(sun);
+
+const glowTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,214,140,.95)');
+  gr.addColorStop(0.4, 'rgba(232,89,12,.35)');
+  gr.addColorStop(1, 'rgba(232,89,12,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+})();
+const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false }));
+scene.add(glow);
+
+// ---------- Планеты: реальные a (а.е.), e, период (дни) ----------
+const gScale = a => 2.6 + 3.1 * Math.pow(a, 0.55);   // комфортный масштаб расстояний
+const K_REAL = 5.5;                                   // линейный масштаб реального режима
+
+const PLANETS = [
+  { n: 'Меркурий', a: 0.387, e: 0.206, T: 88,     col: '#a89d8a', r: 0.16, phi: 1.3 },
+  { n: 'Венера',   a: 0.723, e: 0.007, T: 224.7,  col: '#d9b48f', r: 0.24, phi: 4.1 },
+  { n: 'Земля',    a: 1.0,   e: 0.017, T: 365.25, col: '#7fa8c9', r: 0.26, phi: 0.4 },
+  { n: 'Марс',     a: 1.524, e: 0.093, T: 687,    col: '#c98d7a', r: 0.2,  phi: 2.9 },
+  { n: 'Юпитер',   a: 5.203, e: 0.048, T: 4333,   col: '#cfae87', r: 0.6,  phi: 5.4 },
+  { n: 'Сатурн',   a: 9.537, e: 0.054, T: 10759,  col: '#d9c9a3', r: 0.52, phi: 3.8, ring: true },
+  { n: 'Уран',     a: 19.19, e: 0.047, T: 30687,  col: '#a9c4d9', r: 0.4,  phi: 1.9 },
+  { n: 'Нептун',   a: 30.07, e: 0.009, T: 60190,  col: '#8fa6b8', r: 0.38, phi: 5.0 },
+];
+
+const planets = [];
+for (const p of PLANETS) {
+  const av = gScale(p.a);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.r, 24, 18), LAM(p.col));
+  scene.add(mesh);
+  let ring = null;
+  if (p.ring) {
+    ring = new THREE.Mesh(new THREE.TorusGeometry(p.r * 2.0, p.r * 0.22, 10, 40), LAM('#c9bfa8'));
+    ring.rotation.x = Math.PI / 2.15;
+    mesh.add(ring);
+  }
+  // линия орбиты
+  const lineGeo = new THREE.BufferGeometry();
+  const lineMat = new THREE.LineBasicMaterial({ color: '#c6bcb0', transparent: true, opacity: 0.8 });
+  const line = new THREE.LineLoop(lineGeo, lineMat);
+  scene.add(line);
+  planets.push({ ...p, av, mesh, ring, line, th: Math.random() * Math.PI * 2 });
+}
+
+function ellipsePoint(p, th, realMix) {
+  const rAU = p.a * (1 - p.e * p.e) / (1 + p.e * Math.cos(th));
+  const rv = p.av * (1 - p.e * p.e) / (1 + p.e * Math.cos(th));
+  const r = rv * (1 - realMix) + rAU * K_REAL * realMix;
+  return new THREE.Vector3(r * Math.cos(th + p.phi), 0, -r * Math.sin(th + p.phi));
+}
+
+function rebuildOrbits(realMix) {
+  const N = 160;
+  for (const p of planets) {
+    const pts = [];
+    for (let i = 0; i < N; i++) pts.push(ellipsePoint(p, (i / N) * Math.PI * 2, realMix));
+    p.line.geometry.dispose();
+    p.line.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+  }
+}
+rebuildOrbits(0);
+
+// ---------- Следы Меркурия (II закон Кеплера) ----------
+const DROP_EVERY = 5.5; // дней
+const dotPool = [];
+for (let i = 0; i < 26; i++) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: '#4a463f' }));
+  m.visible = false;
+  scene.add(m);
+  dotPool.push(m);
+}
+let dotIdx = 0, sinceDrop = 0;
+const mercury = planets[0];
+
+// ---------- Подписи планет ----------
+const labelEls = planets.map(p => {
+  const el = document.createElement('div');
+  el.className = 'label';
+  el.textContent = p.n;
+  document.body.appendChild(el);
+  return { p, el, v: new THREE.Vector3() };
+});
+
+// ---------- Модель времени ----------
+let simDays = 0, daysPerSec = 30, scaleMode = 0, mix = 0; // 0 комфорт, 1 реальный
+
+// ---------- Панель шагов ----------
+const STEPS = [
+  { t: '1 · Обзор: восемь миров', x: 'Всё движется вокруг Солнца — и по настоящим эллипсам, и с настоящими периодами: год Меркурия — 88 дней, Нептуна — почти 165 лет. Сцену можно вертеть и приближать, время течёт ползунком внизу.' },
+  { t: '2 · Чем ближе — тем быстрее', x: 'Погоняй ползунок: внутренние планеты обгоняют внешние в разы. Закон Кеплера: период растёт как а^1,5 — Юпитер дальше Земли в 5,2 раза, а его год длиннее в 11,9 раза. Счётчик «обороты Земли» — прямо сейчас.' },
+  { t: '3 · Эллипсы и скорость', x: 'Орбиты — не круги, а эллипсы: Солнце в фокусе. Меркурий выделен: у него самая вытянутая орбита. Точки-следы ставятся каждые 5,5 дня — у перигелия они редкие (планета мчится, до 59 км/с), у афелия — частые (39 км/с). Радиус-вектор заметает равные площади за равное время.' },
+  { t: '4 · Реальный масштаб', x: 'А теперь честно: расстояния — в настоящей пропорции (1 а.е. = одна полоска), а Солнце — в своём истинном размере. Присмотрись: между орбитами почти ничего нет. Космос — это в основном пустота.' },
+  { t: '5 · Свободный полёт', x: 'Всё открыто: верти, зуми, крути время до 400 дней в секунду. Сатурн с кольцами, у каждой планеты свой эллипс и свой год. Пустота между мирами — тоже часть ответа на вопрос «как это устроено».' },
+];
+
+let curStep = 0;
+const dotsEl = document.getElementById('dots');
+STEPS.forEach((_, i) => {
+  const d = document.createElement('div');
+  d.className = 'dot';
+  d.onclick = () => setStep(i);
+  dotsEl.appendChild(d);
+});
+const prevB = document.getElementById('prev'), nextB = document.getElementById('next');
+prevB.onclick = () => setStep(curStep - 1);
+nextB.onclick = () => setStep(curStep + 1);
+
+function setStep(i) {
+  curStep = Math.max(0, Math.min(STEPS.length - 1, i));
+  [...dotsEl.children].forEach((d, k) => d.classList.toggle('on', k === curStep));
+  document.getElementById('stepTitle').textContent = STEPS[curStep].t;
+  document.getElementById('stepText').textContent = STEPS[curStep].x;
+  prevB.classList.toggle('dis', curStep === 0);
+  nextB.classList.toggle('dis', curStep === STEPS.length - 1);
+  if (curStep === 3) scaleMode = 1; else scaleMode = 0;
+  controls.maxDistance = scaleMode ? 260 : 60;
+}
+
+const tspdSlider = document.getElementById('tspd'), tspdVal = document.getElementById('tspdVal');
+tspdSlider.addEventListener('input', () => {
+  daysPerSec = +tspdSlider.value;
+  tspdVal.textContent = daysPerSec + ' дн/с';
+});
+
+// ---------- Статистика ----------
+const sTime = document.getElementById('sTime'), sTspd = document.getElementById('sTspd'),
+      sYears = document.getElementById('sYears'), sScale = document.getElementById('sScale');
+let statAcc = 0;
+function updateStats() {
+  const years = Math.floor(simDays / 365.25);
+  const days = Math.floor(simDays % 365.25);
+  sTime.textContent = (years > 0 ? years + ' г ' : '') + days + ' дн';
+  sTspd.textContent = daysPerSec + ' дн/с';
+  sYears.textContent = years;
+  sScale.textContent = mix > 0.5 ? 'реальный' : 'комфортный';
+}
+
+// ---------- Морф масштаба ----------
+function applyMorph(dt) {
+  const target = scaleMode;
+  if (Math.abs(target - mix) > 0.0005) {
+    mix += (target - mix) * Math.min(1, dt * 2.2);
+    if (Math.abs(target - mix) < 0.0005) mix = target;
+    rebuildOrbits(mix);
+  }
+  const sunR = SUN_R_NORM * (1 - mix) + SUN_R_REAL * mix;
+  sun.scale.setScalar(sunR);
+  sunLight.intensity = 2.2 - mix * 1.6;
+  glow.scale.setScalar(3.4 - mix * 2.8);
+  for (const p of planets) {
+    const r = p.r * (1 - mix) + PLANET_R_REAL * mix;
+    p.mesh.scale.setScalar(r / p.r);
+    if (p.ring) p.ring.scale.setScalar(r / p.r);
+  }
+}
+
+// ---------- Интеграция орбит ----------
+function integrate(dtDays) {
+  for (const p of planets) {
+    const bv = p.av * Math.sqrt(1 - p.e * p.e);
+    const C = 2 * Math.PI * p.av * bv / p.T; // скорость заметания площади (визуальный эллипс)
+    let th = p.th;
+    // подшаги для устойчивости на быстрых орбитах
+    const steps = Math.max(1, Math.ceil(dtDays / 1.5));
+    for (let i = 0; i < steps; i++) {
+      const h = dtDays / steps;
+      const r = p.av * (1 - p.e * p.e) / (1 + p.e * Math.cos(th));
+      th += C / (r * r) * h;
+    }
+    p.th = th;
+    if (p.th > Math.PI * 1e4) p.th -= Math.PI * 2 * Math.floor(p.th / (Math.PI * 2));
+  }
+}
+
+const tmpV = new THREE.Vector3();
+function placePlanets() {
+  for (const p of planets) {
+    const pos = ellipsePoint(p, p.th, mix);
+    p.mesh.position.copy(pos);
+    p.mesh.rotation.y += 0.004;
+  }
+  // самовращение солнца
+  sun.rotation.y += 0.0015;
+}
+
+// ---------- Следы Меркурия ----------
+function updateMercuryDots(dtDays) {
+  const show = curStep === 2;
+  for (const m of dotPool) m.visible = show;
+  if (!show) return;
+  sinceDrop += dtDays;
+  while (sinceDrop >= DROP_EVERY) {
+    sinceDrop -= DROP_EVERY;
+    const d = dotPool[dotIdx];
+    d.position.copy(mercury.mesh.position);
+    d.visible = true;
+    dotIdx = (dotIdx + 1) % dotPool.length;
+  }
+}
+
+// ---------- Подписи: обновление ----------
+function updateLabels() {
+  const show = curStep === 0 || curStep === 4;
+  for (const l of labelEls) {
+    if (!show) { l.el.style.display = 'none'; continue; }
+    l.v.copy(l.p.mesh.position);
+    l.v.y += 0.5;
+    l.v.project(camera);
+    if (l.v.z > 1) { l.el.style.display = 'none'; continue; }
+    l.el.style.display = 'block';
+    l.el.style.left = (l.v.x * 0.5 + 0.5) * window.innerWidth + 'px';
+    l.el.style.top = (-l.v.y * 0.5 + 0.5) * window.innerHeight + 'px';
+  }
+}
+
+// ---------- Цикл ----------
+let lastT = performance.now();
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+  lastT = now;
+  const dtDays = daysPerSec * dt;
+  simDays += dtDays;
+  integrate(dtDays);
+  placePlanets();
+  applyMorph(dt);
+  updateMercuryDots(dtDays);
+  controls.update();
+  renderer.render(scene, camera);
+  updateLabels();
+  statAcc += dt;
+  if (statAcc > 0.25) { statAcc = 0; updateStats(); }
+}
+requestAnimationFrame(tick);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+setStep(0);
+</script>
+</body>
+</html>
