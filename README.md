@@ -9,3 +9,5 @@
 Открыть: https://niktea-req.github.io/render-pipeline-studio/
 
 Вторая страница: [engine.html](https://niktea-req.github.io/render-pipeline-studio/engine.html) — ДВС и ДВС с турбонаддувом: устройство и различия.
+
+Третья страница: [solar-system.html](https://niktea-req.github.io/render-pipeline-studio/solar-system.html) — Солнечная система и движение планет (эллипсы, законы Кеплера, реальный масштаб).
