@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="light">
+<title>Как three.js рисует кадр — интерактивный объяснитель</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font-family:-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;background:#f2ede4;color:#1d1c1a;overflow:hidden}
+#c{position:fixed;inset:0;display:block;touch-action:none}
+.card{position:fixed;background:rgba(255,255,255,.93);border:1px solid #ddd5c8;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.06);backdrop-filter:blur(4px)}
+#title{top:12px;left:12px;padding:10px 12px;max-width:62vw}
+#title h1{font-size:15px;letter-spacing:-.2px}
+#title p{font-size:10.5px;color:#8a8175;margin-top:3px}
+#stats{top:12px;right:12px;padding:8px 11px;font-size:11px;line-height:1.8;font-variant-numeric:tabular-nums;min-width:126px}
+#stats div{display:flex;justify-content:space-between;gap:12px}
+#stats .k{color:#8a8175}
+#stats .v{font-weight:600}
+#stats .v.hot{color:#e8590c}
+.label{position:fixed;transform:translate(-50%,-100%);background:rgba(255,255,255,.9);border:1px solid #ddd5c8;border-radius:4px;padding:1px 6px;font-size:10px;color:#4a463f;pointer-events:none;white-space:nowrap;display:none;z-index:2}
+#panel{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding:12px 14px 10px}
+#dots{display:flex;gap:6px;margin-bottom:9px}
+.dot{flex:1;height:4px;border-radius:2px;background:#ddd5c8;cursor:pointer;transition:background .25s}
+.dot.on{background:#e8590c}
+#stepTitle{font-size:14px;margin-bottom:4px;letter-spacing:-.2px}
+#stepText{font-size:12px;line-height:1.5;color:#4a463f;min-height:3.5em}
+#nav{display:flex;gap:8px;margin-top:9px}
+#nav button{flex:1;padding:9px 0;border:1px solid #ddd5c8;background:#fff;border-radius:8px;font-size:13px;cursor:pointer;color:#1d1c1a}
+#nav button:active{background:#f2ede4}
+#nav button.dis{opacity:.35;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="title" class="card">
+  <h1>Как three.js рисует кадр</h1>
+  <p>интерактивный объяснитель · рендер-пайплайн</p>
+</div>
+
+<div id="stats" class="card">
+  <div><span class="k">кадров/с</span><span class="v" id="sFps">—</span></div>
+  <div><span class="k">треугольники</span><span class="v" id="sTri">—</span></div>
+  <div><span class="k">draw calls</span><span class="v" id="sCalls">—</span></div>
+  <div><span class="k">отсечено</span><span class="v hot" id="sCull">—</span></div>
+</div>
+
+<div id="panel" class="card">
+  <div id="dots"></div>
+  <h2 id="stepTitle"></h2>
+  <p id="stepText"></p>
+  <div id="nav">
+    <button id="prev">← Назад</button>
+    <button id="next">Далее →</button>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#efe9df');
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(9.5, 6.5, 9.5);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.5;
+controls.target.set(0, 1.2, 0);
+controls.minDistance = 6;
+controls.maxDistance = 30;
+controls.maxPolarAngle = Math.PI * 0.49;
+
+scene.add(new THREE.HemisphereLight('#fff8ee', '#8d8578', 1.15));
+const sun = new THREE.DirectionalLight('#ffffff', 1.5);
+sun.position.set(6, 10, 4);
+scene.add(sun);
+
+const DEFS = [
+  { name: 'фундамент', kind: 'box',     args: [14, 0.4, 14],        pos: [0, -0.2, 0],     col: '#ddd6c9', fixed: true },
+  { name: 'монолит',   kind: 'box',     args: [2.2, 2.6, 2.2],      pos: [-3, 1.5, -1],    col: '#cfc6b6' },
+  { name: 'сфера',     kind: 'sphere',  args: [1.3, 32, 24],        pos: [0.8, 1.7, -2.6], col: '#b9ad9a' },
+  { name: 'пирамида',  kind: 'cone',    args: [1.3, 2.6, 4],        pos: [3.4, 1.5, 0.6],  col: '#cfc6b6' },
+  { name: 'узел',      kind: 'knot',    args: [0.7, 0.24, 120, 16], pos: [0.4, 2.5, 2.8],  col: '#e8590c' },
+  { name: 'колонна',   kind: 'cyl',     args: [0.5, 0.5, 3.4, 24],  pos: [-4.6, 1.9, 2.4], col: '#c4bbaa' },
+  { name: 'куб',       kind: 'box',     args: [1.4, 1.4, 1.4],      pos: [4.6, 1.1, 3.4],  col: '#a89d8a' },
+];
+
+const wireMat = new THREE.MeshBasicMaterial({ color: '#4a463f', wireframe: true });
+const objs = [];
+
+for (const d of DEFS) {
+  let geo;
+  if (d.kind === 'box') geo = new THREE.BoxGeometry(...d.args);
+  else if (d.kind === 'sphere') geo = new THREE.SphereGeometry(...d.args);
+  else if (d.kind === 'cone') geo = new THREE.ConeGeometry(...d.args);
+  else if (d.kind === 'knot') geo = new THREE.TorusKnotGeometry(...d.args);
+  else if (d.kind === 'cyl') geo = new THREE.CylinderGeometry(...d.args);
+  const solid = new THREE.MeshLambertMaterial({ color: d.col });
+  const m = new THREE.Mesh(geo, solid);
+  m.position.set(...d.pos);
+  m.userData = { name: d.name, fixed: !!d.fixed, solid, inside: true };
+  m.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(m);
+  m.userData.sphere = box.getBoundingSphere(new THREE.Sphere());
+  m.userData.marker = (() => {
+    const size = new THREE.Vector3(); box.getSize(size);
+    const eg = new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z));
+    const mk = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: '#d0342c' }));
+    mk.position.copy(box.getCenter(new THREE.Vector3()));
+    mk.visible = false;
+    return mk;
+  })();
+  scene.add(m.userData.marker);
+  scene.add(m);
+  objs.push(m);
+}
+
+const frustumCam = new THREE.PerspectiveCamera(40, 1.4, 0.8, 11);
+frustumCam.updateProjectionMatrix();
+frustumCam.updateMatrixWorld(true);
+const invPV = new THREE.Matrix4().multiplyMatrices(frustumCam.projectionMatrix, frustumCam.matrixWorldInverse).invert();
+const ndcCorners = [];
+for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) ndcCorners.push(new THREE.Vector3(x, y, z).applyMatrix4(invPV));
+const near = [0, 2, 6, 4], far = [1, 3, 7, 5];
+const edgePts = [];
+for (let i = 0; i < 4; i++) {
+  edgePts.push(ndcCorners[near[i]], ndcCorners[near[(i + 1) % 4]]);
+  edgePts.push(ndcCorners[far[i]], ndcCorners[far[(i + 1) % 4]]);
+  edgePts.push(ndcCorners[near[i]], ndcCorners[far[i]]);
+}
+const frustumGroup = new THREE.Group();
+frustumGroup.add(new THREE.LineSegments(
+  new THREE.BufferGeometry().setFromPoints(edgePts),
+  new THREE.LineBasicMaterial({ color: '#2b2b28', transparent: true, opacity: 0.55 })
+));
+scene.add(frustumGroup);
+
+const cam2 = new THREE.PerspectiveCamera(40, 1.4, 0.8, 11);
+const pvMat = new THREE.Matrix4();
+const frustum = new THREE.Frustum();
+function refreshFrustum() {
+  pvMat.multiplyMatrices(cam2.projectionMatrix, cam2.matrixWorldInverse);
+  frustum.setFromProjectionMatrix(pvMat);
+}
+
+const STEPS = [
+  { t: '1 · Граф сцены', x: 'Всё на экране — дерево объектов. three.js обходит его сверху вниз и собирает команды отрисовки. Сцену можно вертеть пальцем или мышью — она ещё и медленно вращается сама.' },
+  { t: '2 · Отсечение', x: 'Прежде чем рисовать, движок спрашивает каждый объект: «ты вообще в кадре?» Пирамида видимости медленно обходит сцену; объекты вне неё (красный каркас) не рисуются вовсе — следи за счётчиком «отсечено».' },
+  { t: '3 · Вершинный этап', x: 'Уцелевшие объекты превращаются в треугольники: вершинный шейдер расставляет их координаты в пространстве экрана. Ты видишь «скелет» геометрии и живое число треугольников.' },
+  { t: '4 · Растеризация', x: 'Для каждого пикселя внутри треугольника работает фрагментный шейдер: свет, цвет, грани. Именно на этом шаге сцена снова обретает объём.' },
+  { t: '5 · Готовый кадр', x: 'Собранное изображение выводится на экран — и всё повторяется снова и снова. Счётчик кадров/с в углу честный: он считает именно этот цикл прямо сейчас.' },
+];
+
+let curStep = 0;
+const dotsEl = document.getElementById('dots');
+STEPS.forEach((_, i) => {
+  const d = document.createElement('div');
+  d.className = 'dot';
+  d.onclick = () => setStep(i);
+  dotsEl.appendChild(d);
+});
+const prevB = document.getElementById('prev'), nextB = document.getElementById('next');
+prevB.onclick = () => setStep(curStep - 1);
+nextB.onclick = () => setStep(curStep + 1);
+
+function setStep(i) {
+  curStep = Math.max(0, Math.min(STEPS.length - 1, i));
+  [...dotsEl.children].forEach((d, k) => d.classList.toggle('on', k === curStep));
+  document.getElementById('stepTitle').textContent = STEPS[curStep].t;
+  document.getElementById('stepText').textContent = STEPS[curStep].x;
+  prevB.classList.toggle('dis', curStep === 0);
+  nextB.classList.toggle('dis', curStep === STEPS.length - 1);
+}
+
+function applyStep() {
+  const showCull = curStep === 1, wire = curStep === 2;
+  frustumGroup.visible = showCull;
+  for (const o of objs) {
+    if (o.userData.fixed) { o.visible = true; o.material = wire ? wireMat : o.userData.solid; o.userData.marker.visible = false; continue; }
+    const inside = frustum.intersectsSphere(o.userData.sphere);
+    o.userData.inside = inside;
+    o.userData.marker.visible = showCull && !inside;
+    o.visible = showCull ? inside : true;
+    o.material = wire ? wireMat : o.userData.solid;
+  }
+}
+
+const labelEls = new Map();
+for (const o of objs) {
+  const el = document.createElement('div');
+  el.className = 'label';
+  el.textContent = o.userData.name;
+  document.body.appendChild(el);
+  labelEls.set(o, el);
+}
+const labelPos = new THREE.Vector3();
+function updateLabels() {
+  for (const [o, el] of labelEls) {
+    if (curStep !== 0 || !o.visible) { el.style.display = 'none'; continue; }
+    labelPos.copy(o.position); labelPos.y += o.userData.sphere.radius + 0.3;
+    labelPos.project(camera);
+    if (labelPos.z > 1) { el.style.display = 'none'; continue; }
+    el.style.display = 'block';
+    el.style.left = (labelPos.x * 0.5 + 0.5) * window.innerWidth + 'px';
+    el.style.top = (-labelPos.y * 0.5 + 0.5) * window.innerHeight + 'px';
+  }
+}
+
+const sFps = document.getElementById('sFps'), sTri = document.getElementById('sTri'),
+      sCalls = document.getElementById('sCalls'), sCull = document.getElementById('sCull');
+let frames = 0, fps = 0, lastFpsT = performance.now();
+function updateStats() {
+  sFps.textContent = fps;
+  sTri.textContent = renderer.info.render.triangles.toLocaleString('ru');
+  sCalls.textContent = renderer.info.render.calls;
+  sCull.textContent = objs.filter(o => !o.userData.fixed && !o.userData.inside).length;
+}
+
+const t0 = performance.now();
+function tick(now) {
+  requestAnimationFrame(tick);
+  const t = (now - t0) / 1000;
+  cam2.position.set(Math.sin(t * 0.15) * 7.5, 5.2, Math.cos(t * 0.15) * 7.5);
+  cam2.lookAt(0, 1.2, 0);
+  cam2.updateMatrixWorld(true);
+  frustumGroup.position.copy(cam2.position);
+  frustumGroup.quaternion.copy(cam2.quaternion);
+  refreshFrustum();
+  applyStep();
+  controls.update();
+  renderer.render(scene, camera);
+  updateLabels();
+  updateStats();
+  frames++;
+  if (now - lastFpsT >= 500) { fps = Math.round(frames * 1000 / (now - lastFpsT)); frames = 0; lastFpsT = now; }
+}
+requestAnimationFrame(tick);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+setStep(0);
+</script>
+</body>
+</html>
