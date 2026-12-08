@@ -7,3 +7,5 @@
 - опенсорс-стек: three.js r160, один файл, без сборки
 
 Открыть: https://niktea-req.github.io/render-pipeline-studio/
+
+Вторая страница: [engine.html](https://niktea-req.github.io/render-pipeline-studio/engine.html) — ДВС и ДВС с турбонаддувом: устройство и различия.
