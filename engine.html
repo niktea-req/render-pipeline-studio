@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="light">
+<title>ДВС и ДВС с турбонаддувом — интерактивный объяснитель</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font-family:-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;background:#f2ede4;color:#1d1c1a;overflow:hidden}
+#c{position:fixed;inset:0;display:block;touch-action:none}
+.card{position:fixed;background:rgba(255,255,255,.93);border:1px solid #ddd5c8;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.06);backdrop-filter:blur(4px)}
+#title{top:12px;left:12px;padding:9px 12px;max-width:62vw}
+#title h1{font-size:14px;letter-spacing:-.2px}
+#title p{font-size:10.5px;color:#8a8175;margin-top:2px}
+#stats{top:12px;right:12px;padding:8px 11px;font-size:11px;line-height:1.75;font-variant-numeric:tabular-nums;min-width:150px}
+#stats div{display:flex;justify-content:space-between;gap:10px}
+#stats .k{color:#8a8175}
+#stats .v{font-weight:600}
+#stats .v.na{color:#7d7466}
+#stats .v.tu{color:#e8590c}
+.label{position:fixed;transform:translate(-50%,-100%);background:rgba(255,255,255,.92);border:1px solid #ddd5c8;border-radius:4px;padding:1px 6px;font-size:10px;color:#4a463f;pointer-events:none;white-space:nowrap;display:none;z-index:2}
+#chartCard{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom) + 232px);padding:10px;display:none}
+#chartCard h3{font-size:11.5px;font-weight:600;margin-bottom:6px;color:#4a463f}
+#chart{width:100%;height:auto;display:block}
+#panel{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding:11px 14px 10px}
+#rpmRow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+#rpmRow label{font-size:11px;color:#8a8175;white-space:nowrap}
+#rpm{-webkit-appearance:none;appearance:none;flex:1;height:4px;border-radius:2px;background:#ddd5c8;outline:none}
+#rpm::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#e8590c;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer}
+#rpmVal{font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;min-width:56px;text-align:right}
+#dots{display:flex;gap:6px;margin-bottom:8px}
+.dot{flex:1;height:4px;border-radius:2px;background:#ddd5c8;cursor:pointer;transition:background .25s}
+.dot.on{background:#e8590c}
+#stepTitle{font-size:13.5px;margin-bottom:4px;letter-spacing:-.2px}
+#stepText{font-size:11.5px;line-height:1.5;color:#4a463f;min-height:3.2em}
+#nav{display:flex;gap:8px;margin-top:8px}
+#nav button{flex:1;padding:8px 0;border:1px solid #ddd5c8;background:#fff;border-radius:8px;font-size:13px;cursor:pointer;color:#1d1c1a}
+#nav button:active{background:#f2ede4}
+#nav button.dis{opacity:.35;pointer-events:none}
+@media(min-width:720px){
+  #chartCard{left:auto;width:300px}
+  #stepText{min-height:2.6em}
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="title" class="card">
+  <h1>ДВС и турбонаддув</h1>
+  <p>интерактивный объяснитель · устройство и различия</p>
+</div>
+
+<div id="stats" class="card">
+  <div><span class="k">обороты</span><span class="v" id="sRpm">—</span></div>
+  <div><span class="k">такт</span><span class="v" id="sStroke">—</span></div>
+  <div><span class="k">наддув</span><span class="v tu" id="sBoost">—</span></div>
+  <div><span class="k">атмо</span><span class="v na" id="sNa">—</span></div>
+  <div><span class="k">с турбо</span><span class="v tu" id="sTu">—</span></div>
+</div>
+
+<div id="chartCard" class="card">
+  <h3>Мощность от оборотов, л.с.</h3>
+  <canvas id="chart" width="560" height="180"></canvas>
+</div>
+
+<div id="panel" class="card">
+  <div id="rpmRow">
+    <label for="rpm">обороты</label>
+    <input type="range" id="rpm" min="800" max="7000" step="50" value="1800">
+    <span id="rpmVal">1800</span>
+  </div>
+  <div id="dots"></div>
+  <h2 id="stepTitle"></h2>
+  <p id="stepText"></p>
+  <div id="nav">
+    <button id="prev">← Назад</button>
+    <button id="next">Далее →</button>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#efe9df');
+
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(9.5, 5.2, 10.5);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.target.set(0.6, 1.9, 0);
+controls.minDistance = 6;
+controls.maxDistance = 26;
+controls.maxPolarAngle = Math.PI * 0.49;
+
+scene.add(new THREE.HemisphereLight('#fff8ee', '#8d8578', 1.1));
+const sun = new THREE.DirectionalLight('#ffffff', 1.5);
+sun.position.set(6, 10, 5);
+scene.add(sun);
+
+const LAM = c => new THREE.MeshLambertMaterial({ color: c });
+const CLAY = '#d8d1c4', STEEL = '#9d968a', DARK = '#4a463f';
+
+// ---------- Земля ----------
+const ground = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 0.3, 48), LAM('#e5dfd3'));
+ground.position.y = -0.15;
+scene.add(ground);
+
+// ---------- Геометрия двигателя ----------
+const crankY = 0.35, crankR = 0.7, rodL = 1.6;
+const HEAD_BOT = 2.9;
+
+const slabA = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.9, 0.22), LAM(CLAY));
+slabA.position.set(0, 2.0, -1.05);
+scene.add(slabA);
+const slabB = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.9, 0.22), LAM(CLAY));
+slabB.position.set(0, 2.0, 1.05);
+scene.add(slabB);
+
+const sleeve = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.95, 0.95, 2.2, 28, 1, true),
+  new THREE.MeshLambertMaterial({ color: '#c8c1b4', transparent: true, opacity: 0.2, side: THREE.DoubleSide })
+);
+sleeve.position.set(0, 2.0, 0);
+scene.add(sleeve);
+
+const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 2.0), LAM(CLAY));
+head.position.set(0, HEAD_BOT + 0.28, 0);
+scene.add(head);
+
+const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.7, 28), LAM(STEEL));
+scene.add(piston);
+
+const rod = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1, 0.22), LAM(DARK));
+scene.add(rod);
+
+const crankG = new THREE.Group();
+crankG.position.set(0, crankY, 0);
+scene.add(crankG);
+const journal = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 2.6, 16), LAM(STEEL));
+journal.rotation.x = Math.PI / 2;
+crankG.add(journal);
+for (const z of [-0.28, 0.28]) {
+  const w = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.44, 0.18), LAM('#b3aa9c'));
+  w.position.set(0, -0.36, z);
+  crankG.add(w);
+}
+const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.78, 14), LAM(STEEL));
+pin.rotation.x = Math.PI / 2;
+pin.position.set(0, crankR, 0);
+crankG.add(pin);
+const pinBoss = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), LAM(STEEL));
+pinBoss.position.set(0, crankR, 0);
+crankG.add(pinBoss);
+
+// клапаны
+function makeValve(x, col) {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.75, 8), LAM('#8f887c'));
+  stem.position.y = HEAD_BOT - 0.38;
+  g.add(stem);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.07, 18), LAM(col));
+  disc.position.y = HEAD_BOT - 0.75;
+  g.add(disc);
+  g.position.x = x;
+  g.userData = { disc, stem };
+  scene.add(g);
+  return g;
+}
+const vIn = makeValve(-0.45, '#4a90d9');
+const vEx = makeValve(0.45, '#8a8578');
+
+// свеча
+const spark = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8), LAM(DARK));
+spark.position.set(0, HEAD_BOT + 0.55, 0);
+scene.add(spark);
+const sparkFlash = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10),
+  new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, depthWrite: false }));
+sparkFlash.position.set(0, HEAD_BOT - 0.32, 0);
+scene.add(sparkFlash);
+
+// объём газов в цилиндре
+const charge = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.78, 0.78, 1, 24, 1, true),
+  new THREE.MeshBasicMaterial({ color: '#4a90d9', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+);
+scene.add(charge);
+
+// коллекторы
+function tube(points, color, radius = 0.13) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, radius, 10), LAM(color));
+  scene.add(m);
+  return m;
+}
+tube([[-6.8, 2.7, 0], [-4.6, 2.7, 0], [-2.6, 2.62, 0], [-1.2, 2.66, 0], [-0.5, 2.86, 0]], '#b9c6cf');
+tube([[0.5, 2.86, 0], [1.5, 2.7, 0], [3.2, 2.6, 0], [7.9, 2.5, 0]], '#a9a297');
+
+// ---------- Турбокомпрессор ----------
+const turbo = new THREE.Group();
+scene.add(turbo);
+
+tube([[4.9, 2.62, 0], [5.6, 2.64, 0], [6.0, 2.85, 0]], '#c98d7a', 0.12);
+tube([[6.35, 2.62, 0], [7.1, 2.5, 0], [7.9, 2.3, 0]], '#c98d7a', 0.12);
+tube([[6.0, 1.15, 0], [5.2, 2.1, 0], [4.4, 2.9, 0], [3.75, 3.06, 0]], '#a9c4d9', 0.12);
+tube([[2.95, 3.06, 0], [-2.6, 2.72, 0], [-1.2, 2.68, 0], [-0.5, 2.88, 0]], '#a9c4d9', 0.12);
+
+const intercooler = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 0.75), LAM('#b9c6cf'));
+intercooler.position.set(3.35, 3.06, 0);
+turbo.add(intercooler);
+for (let i = 0; i < 5; i++) {
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.5, 0.6), LAM('#8fa6b8'));
+  fin.position.set(3.02 + i * 0.17, 3.06, 0);
+  turbo.add(fin);
+}
+
+const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 10), LAM('#7d7466'));
+shaft.position.set(6.15, 1.95, 0);
+turbo.add(shaft);
+
+function turboWheel(y, color) {
+  const g = new THREE.Group();
+  g.position.set(6.15, y, 0);
+  const housing = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.16, 12, 28), LAM(color));
+  housing.rotation.x = Math.PI / 2;
+  g.add(housing);
+  const wheel = new THREE.Group();
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.32, 10), LAM('#8f887c'));
+  hub.rotation.x = Math.PI / 2;
+  wheel.add(hub);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.6, 0.2), LAM('#8f887c'));
+    blade.rotation.y = a;
+    blade.rotation.x = 0.5;
+    blade.position.set(Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28);
+    wheel.add(blade);
+  }
+  g.add(wheel);
+  turbo.add(g);
+  return wheel;
+}
+const turbineWheel = turboWheel(2.0, '#d0342c');
+const compressWheel = turboWheel(1.55, '#a9c4d9');
+
+turbo.visible = false;
+
+// ---------- Частицы ----------
+function pathOf(points) {
+  const pts = points.map(p => new THREE.Vector3(...p));
+  const seg = [];
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const l = pts[i].distanceTo(pts[i + 1]);
+    seg.push(l); total += l;
+  }
+  return { pts, seg, total };
+}
+const P_IN_ATMO  = pathOf([[-5.4, 2.7, 0], [-3.2, 2.66, 0], [-1.7, 2.7, 0], [-0.6, 2.85, 0], [-0.1, 2.5, 0], [0, 2.1, 0]]);
+const P_IN_TURBO = pathOf([[5.95, 1.3, 0], [4.7, 2.9, 0], [3.4, 3.06, 0], [-3.2, 2.66, 0], [-1.7, 2.7, 0], [-0.6, 2.85, 0], [-0.1, 2.5, 0], [0, 2.1, 0]]);
+const P_EX_ATMO  = pathOf([[0.5, 2.85, 0], [1.7, 2.7, 0], [3.4, 2.6, 0], [5.2, 2.54, 0], [7.4, 2.5, 0]]);
+const P_EX_TURBO = pathOf([[0.5, 2.85, 0], [1.7, 2.7, 0], [3.4, 2.6, 0], [4.7, 2.62, 0], [5.7, 2.68, 0], [6.05, 2.78, 0], [6.4, 2.62, 0], [7.1, 2.45, 0]]);
+
+const dotGeo = new THREE.SphereGeometry(0.07, 6, 5);
+function pool(color, cap) {
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 });
+  const arr = [];
+  for (let i = 0; i < cap; i++) {
+    const m = new THREE.Mesh(dotGeo, mat);
+    m.visible = false;
+    scene.add(m);
+    arr.push({ mesh: m, path: null, dist: 0, speed: 1, alive: false });
+  }
+  return arr;
+}
+const inPool = pool('#4a90d9', 40), exPool = pool('#8a8578', 40);
+const inPoolHot = pool('#2f7fd1', 40), exPoolHot = pool('#d0342c', 40);
+
+function placeOnPath(p) {
+  let d = p.dist, i = 0;
+  while (i < p.path.seg.length && d > p.path.seg[i]) { d -= p.path.seg[i]; i++; }
+  if (i >= p.path.seg.length) { p.alive = false; p.mesh.visible = false; return; }
+  const a = p.path.pts[i], b = p.path.pts[i + 1];
+  p.mesh.position.lerpVectors(a, b, d / p.path.seg[i]);
+}
+function spawn(poolArr, path, speed) {
+  for (const p of poolArr) if (!p.alive) {
+    p.alive = true; p.mesh.visible = true; p.path = path; p.dist = 0; p.speed = speed;
+    placeOnPath(p); return;
+  }
+}
+function stepPool(arr, dt) {
+  for (const p of arr) if (p.alive) {
+    p.dist += p.speed * dt;
+    if (p.dist >= p.path.total) { p.alive = false; p.mesh.visible = false; }
+    else placeOnPath(p);
+  }
+}
+
+// ---------- Подписи ----------
+const LABELS = [
+  { obj: piston, name: 'поршень', dy: 0.6 },
+  { obj: head, name: 'головка · клапаны', dy: 0.6 },
+  { obj: crankG, name: 'коленвал', dy: -0.45 },
+  { obj: vIn.userData.disc, name: 'впускной клапан', dy: 0.45 },
+  { obj: vEx.userData.disc, name: 'выпускной клапан', dy: 0.45 },
+];
+const labelEls = LABELS.map(l => {
+  const el = document.createElement('div');
+  el.className = 'label';
+  el.textContent = l.name;
+  document.body.appendChild(el);
+  return { obj: l.obj, dy: l.dy, el, v: new THREE.Vector3() };
+});
+
+// ---------- Модель: характеристики ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function tNa(rpm) { return 148 + 42 * Math.exp(-Math.pow((rpm - 4000) / 2300, 2)); }
+function tTu(rpm) {
+  if (rpm <= 5000) return 148 + (235 - 148) * clamp((rpm - 1600) / 1000, 0, 1);
+  return Math.max(195, 235 - (rpm - 5000) * 0.02);
+}
+const hp = (t, r) => t * r / 9549;
+const boostBar = r => 1.2 * clamp((r - 1600) / 1000, 0, 1);
+
+// ---------- Панель шагов ----------
+const STEPS = [
+  { t: '1 · Устройство: один цилиндр', x: 'В разрезе: поршень ходит вверх-вниз и через шатун крутит коленвал, клапаны открываются в такт, свеча поджигает смесь. Погоняй сцену пальцем — она вся живая.' },
+  { t: '2 · Четыре такта', x: 'Впуск → сжатие → рабочий ход → выпуск. Следи, как меняется цвет газов в цилиндре и как вспыхивает свеча перед рабочим ходом. Такт задаёт весь ритм двигателя.' },
+  { t: '3 · Атмосферный: предел по воздуху', x: 'Атмосферный двигатель дышит сам: с каждым тактом впуска он втягивает ровно столько воздуха, сколько успевает всосать. Больше воздуха в цилиндр не поместить — значит, и мощность ограничена.' },
+  { t: '4 · Турбо: выхлоп на работу', x: 'Появилась турбина! Раскалённые выхлопные газы (красный поток) раскручивают колесо турбины. Общий с ним вал крутит второе колесо — компрессор: он сжимает свежий воздух и через интеркулер отправляет его во впуск.' },
+  { t: '5 · Живая симуляция', x: 'Подвигай ползунок оборотов. Объём у моторов одинаковый, но с турбиной в цилиндр заходит больше воздуха — значит, можно сжечь больше топлива. Кривые показывают, кто и где мощнее.' },
+];
+
+let curStep = 0;
+const dotsEl = document.getElementById('dots');
+STEPS.forEach((_, i) => {
+  const d = document.createElement('div');
+  d.className = 'dot';
+  d.onclick = () => setStep(i);
+  dotsEl.appendChild(d);
+});
+const prevB = document.getElementById('prev'), nextB = document.getElementById('next');
+prevB.onclick = () => setStep(curStep - 1);
+nextB.onclick = () => setStep(curStep + 1);
+
+const chartCard = document.getElementById('chartCard');
+function setStep(i) {
+  curStep = Math.max(0, Math.min(STEPS.length - 1, i));
+  [...dotsEl.children].forEach((d, k) => d.classList.toggle('on', k === curStep));
+  document.getElementById('stepTitle').textContent = STEPS[curStep].t;
+  document.getElementById('stepText').textContent = STEPS[curStep].x;
+  prevB.classList.toggle('dis', curStep === 0);
+  nextB.classList.toggle('dis', curStep === STEPS.length - 1);
+  turbo.visible = curStep >= 3;
+  chartCard.style.display = curStep >= 4 ? 'block' : 'none';
+  drawChart();
+}
+
+const rpmSlider = document.getElementById('rpm'), rpmVal = document.getElementById('rpmVal');
+let rpm = 1800;
+rpmSlider.addEventListener('input', () => { rpm = +rpmSlider.value; rpmVal.textContent = rpm; drawChart(); });
+
+// ---------- График ----------
+const chart = document.getElementById('chart');
+const cx = chart.getContext('2d');
+function drawChart() {
+  const W = chart.width, H = chart.height, pad = 26;
+  cx.clearRect(0, 0, W, H);
+  const x0 = pad, y0 = 14, x1 = W - 10, y1 = H - 22;
+  const r0 = 800, r1 = 7000, hpMax = 170;
+  const X = r => x0 + (r - r0) / (r1 - r0) * (x1 - x0);
+  const Y = h => y1 - h / hpMax * (y1 - y0);
+  cx.strokeStyle = '#ddd5c8'; cx.lineWidth = 1;
+  cx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  cx.font = '10px Helvetica'; cx.fillStyle = '#8a8175';
+  cx.fillText('800', x0 - 2, H - 8); cx.fillText('7000', x1 - 22, H - 8);
+  cx.fillText('170', x0 - 22, y0 + 4); cx.fillText('0', x0 - 12, y1 + 3);
+  const plot = (fn, color) => {
+    cx.beginPath();
+    for (let r = r0; r <= r1; r += 50) {
+      const px = X(r), py = Y(fn(r));
+      r === r0 ? cx.moveTo(px, py) : cx.lineTo(px, py);
+    }
+    cx.strokeStyle = color; cx.lineWidth = 2.4; cx.stroke();
+  };
+  plot(r => hp(tNa(r), r), '#a09888');
+  plot(r => hp(tTu(r), r), '#e8590c');
+  const px = X(rpm);
+  cx.strokeStyle = 'rgba(74,70,63,.45)'; cx.setLineDash([4, 4]); cx.lineWidth = 1;
+  cx.beginPath(); cx.moveTo(px, y0); cx.lineTo(px, y1); cx.stroke();
+  cx.setLineDash([]);
+  const dotAt = (fn, color) => {
+    cx.beginPath(); cx.arc(px, Y(fn(rpm)), 4.5, 0, Math.PI * 2);
+    cx.fillStyle = color; cx.fill();
+  };
+  dotAt(r => hp(tNa(r), r), '#7d7466');
+  dotAt(r => hp(tTu(r), r), '#e8590c');
+}
+
+// ---------- Статистика ----------
+const sRpm = document.getElementById('sRpm'), sStroke = document.getElementById('sStroke'),
+      sBoost = document.getElementById('sBoost'), sNa = document.getElementById('sNa'), sTu = document.getElementById('sTu');
+const STROKES = ['впуск', 'сжатие', 'рабочий ход', 'выпуск'];
+const STROKE_COL = ['#4a90d9', '#8f887c', '#ff7a1a', '#a9a297'];
+function updateStats(strokeIdx) {
+  sRpm.textContent = rpm.toLocaleString('ru');
+  sStroke.textContent = STROKES[strokeIdx];
+  sStroke.style.color = STROKE_COL[strokeIdx];
+  const hasTurbo = curStep >= 3;
+  sBoost.textContent = hasTurbo ? boostBar(rpm).toFixed(2) + ' бар' : '—';
+  sNa.textContent = hp(tNa(rpm), rpm).toFixed(0) + ' л.с.';
+  sTu.textContent = hasTurbo ? hp(tTu(rpm), rpm).toFixed(0) + ' л.с.' : '—';
+}
+
+// ---------- Цикл двигателя ----------
+let theta = Math.PI / 2;
+function updateEngine(dt) {
+  const visRev = 0.45 + (rpm / 7000) * 2.2;
+  theta += visRev * Math.PI * 2 * dt;
+  const py = crankY + crankR * Math.cos(theta) + Math.sqrt(Math.max(0.0001, rodL * rodL - Math.pow(crankR * Math.sin(theta), 2)));
+  piston.position.y = py;
+  crankG.rotation.z = -theta;
+  const pa = new THREE.Vector3(0, py, 0);
+  const pb = new THREE.Vector3(crankR * Math.sin(theta), crankY + crankR * Math.cos(theta), 0);
+  rod.position.lerpVectors(pa, pb, 0.5);
+  rod.scale.y = pa.distanceTo(pb);
+  rod.rotation.z = Math.atan2(pb.x - pa.x, pb.y - pa.y);
+
+  const cyc = theta % (Math.PI * 4);
+  const strokeIdx = Math.floor(cyc / Math.PI) % 4;
+  const frac = (cyc - strokeIdx * Math.PI) / Math.PI;
+
+  const inLift = strokeIdx === 0 ? Math.sin(frac * Math.PI) : 0;
+  const exLift = strokeIdx === 3 ? Math.sin(frac * Math.PI) : 0;
+  vIn.userData.disc.position.y = HEAD_BOT - 0.75 - inLift * 0.18;
+  vIn.userData.stem.position.y = HEAD_BOT - 0.38 - inLift * 0.09;
+  vEx.userData.disc.position.y = HEAD_BOT - 0.75 - exLift * 0.18;
+  vEx.userData.stem.position.y = HEAD_BOT - 0.38 - exLift * 0.09;
+
+  const flash = strokeIdx === 2 && frac < 0.12 ? 1 - frac / 0.12 : 0;
+  sparkFlash.material.opacity = flash * 0.9;
+  sparkFlash.scale.setScalar(0.6 + flash * 0.6);
+
+  const top = HEAD_BOT - 0.02, bot = py + 0.36;
+  const h = Math.max(0.05, top - bot);
+  charge.scale.y = h;
+  charge.position.y = (top + bot) / 2;
+  const cm = charge.material;
+  if (strokeIdx === 0) { cm.color.set('#4a90d9'); cm.opacity = 0.10 + frac * 0.15; }
+  else if (strokeIdx === 1) { cm.color.set('#4a90d9'); cm.opacity = 0.25 + frac * 0.15; }
+  else if (strokeIdx === 2) { cm.color.set('#ff7a1a'); cm.opacity = 0.5 * (1 - frac * 0.8); }
+  else { cm.color.set('#9a948a'); cm.opacity = 0.22 * (1 - frac * 0.9); }
+
+  return strokeIdx;
+}
+
+// ---------- Потоки частиц ----------
+let inAcc = 0, exAcc = 0;
+function updateFlow(dt, strokeIdx) {
+  const hasTurbo = curStep >= 3;
+  const rate = 0.35 + (rpm / 7000) * 2.2;
+  if (strokeIdx === 0) {
+    inAcc += dt * (hasTurbo ? rate * 2.6 : rate * 1.2);
+    while (inAcc >= 1) {
+      inAcc -= 1;
+      spawn(hasTurbo ? inPoolHot : inPool, hasTurbo ? P_IN_TURBO : P_IN_ATMO, hasTurbo ? 3.4 : 1.9);
+    }
+  }
+  if (strokeIdx === 3) {
+    exAcc += dt * (hasTurbo ? rate * 1.7 : rate * 1.0);
+    while (exAcc >= 1) {
+      exAcc -= 1;
+      spawn(hasTurbo ? exPoolHot : exPool, hasTurbo ? P_EX_TURBO : P_EX_ATMO, hasTurbo ? 2.8 : 2.1);
+    }
+  }
+  stepPool(inPool, dt); stepPool(exPool, dt);
+  stepPool(inPoolHot, dt); stepPool(exPoolHot, dt);
+  if (hasTurbo) {
+    const spin = 8 + (rpm / 7000) * 18;
+    turbineWheel.rotation.z += spin * dt;
+    compressWheel.rotation.z += spin * dt;
+  }
+}
+
+// ---------- Подписи: обновление ----------
+function updateLabels() {
+  for (const l of labelEls) {
+    if (curStep !== 0) { l.el.style.display = 'none'; continue; }
+    l.v.copy(l.obj.position);
+    l.v.y += l.dy;
+    l.v.project(camera);
+    if (l.v.z > 1) { l.el.style.display = 'none'; continue; }
+    l.el.style.display = 'block';
+    l.el.style.left = (l.v.x * 0.5 + 0.5) * window.innerWidth + 'px';
+    l.el.style.top = (-l.v.y * 0.5 + 0.5) * window.innerHeight + 'px';
+  }
+}
+
+// ---------- Цикл ----------
+let lastT = performance.now(), lastFpsT = performance.now(), frames = 0, statAcc = 0;
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+  lastT = now;
+  const strokeIdx = updateEngine(dt);
+  updateFlow(dt, strokeIdx);
+  controls.update();
+  renderer.render(scene, camera);
+  updateLabels();
+  statAcc += dt;
+  if (statAcc > 0.2) { statAcc = 0; updateStats(strokeIdx); }
+}
+requestAnimationFrame(tick);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+setStep(0);
+</script>
+</body>
+</html>
